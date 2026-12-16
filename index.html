@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0f766e">
+<title>دفتر العهدة</title>
+<meta name="claude:search" content="دفتر عربي لتسجيل العهدة النقدية للفرع ومصاريفها مثل كروت الشحن وشحن الكهربا، مع صور الفواتير وحساب المتبقي وتصدير PDF لقفل العهدة. Petty cash tracker.">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14302a;--mut:#5b716b;--line:#cfdcd7;--acc:#0f766e;--on:#fff;--bad:#b42318;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0e1a17;--card:#162621;--ink:#e3efeb;--mut:#93aca5;--line:#2a423b;--acc:#2dd4bf;--on:#06231f;--bad:#ff8a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1a17;--card:#162621;--ink:#e3efeb;--mut:#93aca5;--line:#2a423b;--acc:#2dd4bf;--on:#06231f;--bad:#ff8a80}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Cairo,Tahoma,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}h1{margin:0 0 8px;font-size:1.4rem}h2{font-size:1.05rem;margin:20px 0 8px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+#left{font-size:2.4rem;font-weight:700;color:var(--acc)}.mut{color:var(--mut);font-size:.9rem}
+label{display:block;margin-top:8px;font-size:.9rem}
+input,select{width:100%;padding:8px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+button{font:inherit;font-weight:700;padding:10px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:var(--on);width:100%;margin-top:10px;cursor:pointer}
+button.alt{background:transparent;color:var(--acc)}button.del{width:auto;margin:0;padding:2px 10px;border-color:var(--line);background:transparent;color:var(--bad)}
+.row{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}.row div{flex:1}.row img{width:44px;height:44px;object-fit:cover;border-radius:6px}
+#msg{color:var(--bad);min-height:1.6em}
+[hidden]{display:none!important}.tiles{display:flex;gap:8px;margin-bottom:8px}.tiles button{background:var(--card);color:var(--ink);border-color:var(--line);min-height:52px}.tiles button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+</style>
+</head>
+<body>
+<main>
+<h1>دفتر العهدة</h1>
+<div class="box" id="login" hidden>
+<label>الإيميل<input id="email" type="email" autocomplete="email"></label>
+<label>الباسورد<input id="pass" type="password" autocomplete="current-password"></label>
+<button id="in">دخول</button><button class="alt" id="up">اعمل حساب جديد</button><button class="alt" id="forgot">نسيت الباسورد</button>
+</div>
+<div id="app" hidden>
+<div class="mut" id="sync"></div>
+<div class="box"><div class="mut">المتبقي معاك (جنيه)</div><div id="left">…</div><div class="mut" id="sum"></div></div>
+<div id="msg" role="status" style="position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg)">جاري التحميل…</div>
+<div class="box">
+<label>مبلغ العهدة<input id="amount" type="number" min="0" inputmode="decimal"></label>
+<label>اسم الفرع / المستلم<input id="name"></label>
+</div>
+<h2>سجل مصروف</h2>
+<div class="tiles"><button data-t="كروت شحن">📱<br>كروت شحن</button><button data-t="شحن كهربا">⚡<br>كهربا</button><button data-t="إضافات للفرع">🛒<br>إضافات للفرع</button></div>
+<div class="box" id="form" hidden>
+<div id="chips" class="tiles"><button data-v="25">25</button><button data-v="30">30</button><button data-v="50">50</button></div>
+<label id="noteL">البيان<input id="note"></label>
+<label id="qtyL">عدد الكروت<input id="qty" type="number" min="1" value="1"></label>
+<label><span id="priceT"></span><input id="price" type="number" min="0" inputmode="decimal"></label>
+<label>التاريخ<input id="date" type="date"></label>
+<label><span id="photoT"></span><input id="photo" type="file" accept="image/*"></label>
+<button id="add">سجل المصروف</button>
+</div>
+<h2>المصاريف</h2>
+<label>العهدة<select id="round"></select></label>
+<div id="list"></div>
+<button id="pdf">طلع PDF للعهدة</button>
+<button class="alt" id="close">اقفل العهدة وابدأ جديدة</button>
+<h2>النسخة الاحتياطية</h2>
+<p class="mut" id="last"></p>
+<button class="alt" id="bak">اعمل نسخة احتياطية</button>
+<label>استرجاع من نسخة<input id="res" type="file" accept=".json,application/json"></label>
+<button class="alt" id="logout">تسجيل خروج</button>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+let S={round:1,name:'',amounts:{}},items=[],view=1,col=null,dl=null,ready=false,armed=false;
+const say=t=>$('msg').textContent=t||'';
+const money=n=>(Math.round(n*100)/100).toLocaleString('en-US');
+const cur=()=>items.filter(x=>x.round==view).sort((a,b)=>a.date.localeCompare(b.date));
+const total=a=>a.reduce((s,x)=>s+x.qty*x.price,0);
+const el=(tag,text,css)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(css)e.style.cssText=css;return e};
+const saveS=async()=>{if(col)await col.doc('settings').set(S)};
+function render(){
+  const list=cur(),amt=+S.amounts[view]||0;
+  $('left').textContent=money(amt-total(list));
+  const by={};list.forEach(x=>by[x.type]=(by[x.type]||0)+x.qty*x.price);
+  $('sum').textContent='المصروف '+money(total(list))+Object.entries(by).map(([k,v])=>'، '+k+': '+money(v)).join('');
+  $('amount').value=S.amounts[view]??'';$('name').value=S.name;
+  $('round').replaceChildren(...Array.from({length:S.round},(_,i)=>{const o=el('option','عهدة رقم '+(i+1));o.value=i+1;return o}));
+  $('round').value=view;
+  $('list').replaceChildren(...list.map(x=>{
+    const r=el('div');r.className='row';
+    if(x.img){const im=el('img');im.src=x.img;im.alt='فاتورة';r.append(im)}
+    const d=el('div',x.type+(x.note?' – '+x.note:''));
+    d.append(el('br'),el('span',x.date+' | '+x.qty+' × '+money(x.price)+' = '+money(x.qty*x.price)));
+    const b=el('button','امسح');b.className='del';
+    b.onclick=async()=>{if(b.textContent!='متأكد؟'){b.textContent='متأكد؟';return}
+      try{if(col)await col.doc(x.id).delete();items=items.filter(y=>y!==x);render()}catch(e){say('المسح فشل، جرب تاني')}};
+    r.append(d,b);return r}));
+  if(!list.length)$('list').textContent='لسه مفيش مصاريف. سجل أول فاتورة من فوق.';
+}
+async function shrink(file){
+  const bmp=await createImageBitmap(file);let w=1000,q=.7,out;
+  do{const k=Math.min(1,w/Math.max(bmp.width,bmp.height)),c=el('canvas');c.width=bmp.width*k;c.height=bmp.height*k;
+    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);w*=.8}while(out.length>180000);
+  return out;
+}
+let type='';
+const press=(id,f)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttribute('aria-pressed',f(b)));
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  type=b.dataset.t;const card=type=='كروت شحن',power=type=='شحن كهربا';
+  press('.tiles',x=>x===b);press('#chips',()=>false);
+  $('form').hidden=false;$('chips').hidden=!card;$('qtyL').hidden=!card;$('noteL').hidden=card;
+  $('priceT').textContent=card?'سعر كارت الشحن':power?'سعر شحن الكهربا':'المبلغ';
+  $('photoT').textContent=card?'صورة كارت الشحن':power?'صورة فاتورة الكهربا (لازم)':'صورة الفاتورة';
+  $('note').value=$('price').value=$('photo').value='';$('qty').value=1;say('');
+});
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{$('price').value=b.dataset.v;press('#chips',x=>x===b)});
+$('price').oninput=()=>press('#chips',b=>b.dataset.v==$('price').value);
+$('add').onclick=async()=>{
+  if(!ready||!type)return;
+  if(type=='شحن كهربا'&&!$('photo').files[0])return say('ضيف صورة فاتورة الكهربا الأول');
+  const qty=type=='كروت شحن'?+$('qty').value:1,price=+$('price').value;
+  if(!(qty>0&&price>0))return say('اكتب العدد والسعر');
+  $('add').disabled=true;
+  try{
+    const f=$('photo').files[0];
+    const x={type,note:type=='كروت شحن'?'كارت '+price:$('note').value,qty,price,date:$('date').value,round:S.round,img:f?await shrink(f):''};
+    const id='i'+Date.now();
+    if(col)await col.doc(id).set(x);
+    items=items.filter(y=>y.id!==id);items.push({...x,id});view=S.round;
+    $('note').value=$('price').value=$('photo').value='';$('qty').value=1;press('#chips',()=>false);say('اتسجل ✔');render();
+  }catch(e){say('المصروف ما اتحفظش، جرب تاني أو غير الصورة')}
+  $('add').disabled=false;
+};
+$('amount').onchange=async()=>{if(!ready)return;S.amounts[view]=+$('amount').value;render();try{await saveS()}catch(e){say('المبلغ ما اتحفظش')}};
+$('name').onchange=async()=>{if(!ready)return;S.name=$('name').value;try{await saveS()}catch(e){say('الاسم ما اتحفظش')}};
+$('round').onchange=()=>{view=+$('round').value;render()};
+$('close').onclick=async()=>{
+  if(!ready)return;
+  if(!armed){armed=true;$('close').textContent='طلعت الـ PDF؟ دوس تاني للقفل';return}
+  armed=false;$('close').textContent='اقفل العهدة وابدأ جديدة';
+  S.round++;view=S.round;render();
+  try{await saveS()}catch(e){say('القفل ما اتحفظش')}
+};
+function sheet(){const p=el('div',null,'width:794px;height:1123px;padding:40px;background:#fff;color:#000;position:fixed;left:-9999px;top:0;font:15px Cairo,Tahoma,sans-serif;direction:rtl;overflow:hidden');document.body.append(p);return p}
+function table(rows){const t=el('table',null,'width:100%;border-collapse:collapse;margin-top:12px');rows.forEach(r=>{const tr=el('tr');r.forEach(c=>tr.append(el('td',c,'border:1px solid #999;padding:4px 8px')));t.append(tr)});return t}
+$('pdf').onclick=async()=>{
+  const list=cur();if(!list.length)return say('مفيش مصاريف تتطلع');
+  say('بجهز الملف…');$('pdf').disabled=true;const pages=[];
+  try{
+    const amt=+S.amounts[view]||0,head=['م','التاريخ','النوع','البيان','العدد','السعر','الإجمالي'];
+    for(let i=0;i<list.length;i+=18){
+      const p=sheet();pages.push(p);
+      p.append(el('h2','تقفيل عهدة رقم '+view+' – '+S.name));
+      p.append(table([head,...list.slice(i,i+18).map((x,j)=>[i+j+1,x.date,x.type,x.note.slice(0,30),x.qty,money(x.price),money(x.qty*x.price)])]));
+      if(i+18>=list.length)p.append(table([['مبلغ العهدة',money(amt)],['إجمالي المصروف',money(total(list))],['المتبقي',money(amt-total(list))]]),el('p','توقيع المستلم: ..............          توقيع المسؤول: ..............','white-space:pre-wrap;margin-top:30px'));
+    }
+    for(const [i,x] of list.entries()){if(!x.img)continue;
+      const p=sheet();pages.push(p);p.append(el('h3','فاتورة '+(i+1)+': '+x.type+' – '+money(x.qty*x.price)));
+      const im=el('img',null,'display:block;max-width:100%;max-height:940px;margin:auto');im.src=x.img;await im.decode();p.append(im)}
+    await document.fonts.ready;
+    const doc=new jspdf.jsPDF('p','mm','a4');
+    for(const [i,p] of pages.entries()){const c=await html2canvas(p,{scale:1.5});if(i)doc.addPage();doc.addImage(c.toDataURL('image/jpeg',.85),'JPEG',0,0,210,297)}
+    const filename='ohda-'+view+'.pdf';
+    if(dl){await dl.save({filename,data:doc.output('blob')});say('')}
+    else{doc.save(filename);say('لو الملف ما نزلش، افتح الأبلكيشن من رابطه المنشور')}
+  }catch(e){say('الملف ما اتحفظش، جرب تاني')}
+  pages.forEach(p=>p.remove());$('pdf').disabled=false;
+};
+const showLast=()=>{let t;try{t=localStorage.getItem('bak')}catch(e){}$('last').textContent=t?'آخر نسخة اتعملت: '+t:'لسه ما عملتش نسخة احتياطية'};
+showLast();
+$('bak').onclick=async()=>{
+  if(!ready)return;
+  const day=new Date().toLocaleDateString('en-CA');
+  await dl.save({filename:'ohda-backup-'+day+'.json',data:new Blob([JSON.stringify({S,items})],{type:'application/json'})});
+  try{localStorage.setItem('bak',day)}catch(e){}
+  showLast();$('out').scrollIntoView();say('دوس على زرار احفظ أو ابعت عشان النسخة تتحفظ');
+};
+$('res').onchange=async()=>{
+  if(!ready||!$('res').files[0])return;
+  try{
+    const b=JSON.parse(await $('res').files[0].text());
+    for(const x of b.items){const {id,...v}=x;await col.doc(id).set(v);items=items.filter(y=>y.id!==id);items.push(x)}
+    S={round:Math.max(S.round,b.S.round),name:S.name||b.S.name,amounts:{...b.S.amounts,...S.amounts}};
+    await saveS();view=S.round;render();say('البيانات رجعت ✔');
+  }catch(e){say('الملف ده مش نسخة احتياطية سليمة')}
+  $('res').value='';
+};
+(async()=>{
+  $('date').value=new Date().toLocaleDateString('en-CA');
+  try{
+    dl={save:async({filename,data})=>{
+      const file=new File([data],filename,{type:data.type});
+      let b=$('out');if(!b){b=el('button');b.id='out';$('pdf').after(b)}
+      b.textContent='احفظ أو ابعت '+filename;
+      b.onclick=async()=>{
+        if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}}
+        else{const l=el('a');l.href=URL.createObjectURL(file);l.download=filename;l.click()}
+      };
+    }};
+    if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+    firebase.initializeApp({apiKey:"AIzaSyAnUWRQTRTeSyHFl0CdRIlKtdrhgp-X5Iw",authDomain:"custody-36875.firebaseapp.com",projectId:"custody-36875",storageBucket:"custody-36875.firebasestorage.app",messagingSenderId:"642080008106",appId:"1:642080008106:web:083bb6583f33c4d9872dd3"});
+    const auth=firebase.auth(),db=firebase.firestore();
+    try{await db.enablePersistence({synchronizeTabs:true})}catch(e){$('sync').textContent='تنبيه: الحفظ من غير نت مش متاح على المتصفح ده'}
+    auth.onAuthStateChanged(u=>{
+      $('login').hidden=!!u;$('app').hidden=!u;
+      if(!u){say('');return}
+      say('جاري التحميل…');
+      const c=db.collection('users/'+u.uid+'/data');
+      const fail=()=>say('فيه مصروف ما اترفعش. راجع قواعد Firestore');
+      col={doc:id=>({set:async v=>{c.doc(id).set(JSON.parse(JSON.stringify(v))).catch(fail)},delete:async()=>{c.doc(id).delete().catch(fail)}})};
+      c.onSnapshot({includeMetadataChanges:true},q=>{
+        const set=q.docs.find(d=>d.id=='settings');
+        if(!ready&&q.metadata.fromCache&&!set){say('افتح والنت شغال أول مرة عشان البيانات تتحمل');return}
+        if(set)S=set.data();
+        items=q.docs.filter(d=>d.id!='settings').map(d=>({...d.data(),id:d.id}));
+        if(!ready){view=S.round;ready=true;say('')}
+        $('sync').textContent=q.metadata.hasPendingWrites?'محفوظ على الموبايل، ومستني النت عشان يترفع':q.metadata.fromCache?'من غير نت':'كل حاجة متحفظة أونلاين ✔';
+        render();
+      },()=>say('البيانات ما اتحملتش. راجع قواعد Firestore'));
+    });
+    const go=async f=>{
+      try{await f($('email').value.trim(),$('pass').value)}
+      catch(e){say(e.code=='auth/network-request-failed'?'محتاج نت لتسجيل الدخول':e.code=='auth/email-already-in-use'?'الإيميل ده ليه حساب، دوس دخول':e.code=='auth/weak-password'?'الباسورد لازم 6 حروف على الأقل':'راجع الإيميل والباسورد')}
+    };
+    $('in').onclick=()=>go((m,p)=>auth.signInWithEmailAndPassword(m,p));
+    $('up').onclick=()=>go((m,p)=>auth.createUserWithEmailAndPassword(m,p));
+    $('forgot').onclick=()=>go(async m=>{await auth.sendPasswordResetEmail(m);say('لو الإيميل مسجل هيوصلك رابط تغيير الباسورد')});
+    $('logout').onclick=async()=>{await auth.signOut();location.reload()};
+  }catch(e){say('البيانات ما اتحملتش. اعمل تحديث للصفحة')}
+})();
+</script>
+</body>
+</html>
