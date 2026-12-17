@@ -48,6 +48,7 @@ button.alt{background:transparent;color:var(--acc)}button.del{width:auto;margin:
 <label id="qtyL">عدد الكروت<input id="qty" type="number" min="1" value="1"></label>
 <label><span id="priceT"></span><input id="price" type="number" min="0" inputmode="decimal"></label>
 <label>التاريخ<input id="date" type="date"></label>
+<label id="totL">إجمالي سعر الكروت<input id="tot" type="number" min="0" inputmode="decimal"></label>
 <label><span id="photoT"></span><input id="photo" type="file" accept="image/*" multiple></label>
 <button id="add">سجل المصروف</button>
 </div>
@@ -108,7 +109,7 @@ const press=(id,f)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttr
 document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
   type=b.dataset.t;const card=type=='كروت شحن',power=type=='شحن كهربا';
   press('.tiles',x=>x===b);press('#chips',()=>false);
-  $('form').hidden=false;$('chips').hidden=!card;$('qtyL').hidden=!card;$('noteL').hidden=card;
+  $('form').hidden=false;$('chips').hidden=!card;$('qtyL').hidden=!card;$('noteL').hidden=card;$('totL').hidden=!card;$('tot').value='';
   $('priceT').textContent=card?'سعر كارت الشحن':power?'سعر شحن الكهربا':'المبلغ';
   $('photoT').textContent=card?'صورة كارت الشحن':power?'صورة فاتورة الكهربا (لازم)':'صورة الفاتورة';
   $('note').value=$('price').value=$('photo').value='';$('qty').value=1;say('');
@@ -118,17 +119,19 @@ $('price').oninput=()=>press('#chips',b=>b.dataset.v==$('price').value);
 $('add').onclick=async()=>{
   if(!ready||!type)return;
   if(type=='شحن كهربا'&&!$('photo').files[0])return say('ضيف صورة فاتورة الكهربا الأول');
-  const qty=type=='كروت شحن'?+$('qty').value:1,price=+$('price').value;
+  const card=type=='كروت شحن',T=card?+$('tot').value:0;
+  let qty=card?+$('qty').value:1,price=+$('price').value,mixed=false;
+  if(T>0&&Math.abs(T-qty*price)>.001){qty=1;price=T;mixed=true}
   if(!(qty>0&&price>0))return say('اكتب العدد والسعر');
   $('add').disabled=true;
   try{
     const files=[...$('photo').files];
     const imgs=[];for(const f of files)imgs.push(await shrink(f,180000));
-    const x={type,note:type=='كروت شحن'?'كارت '+price:$('note').value,qty,price,date:$('date').value,round:S.round,imgs};
+    const x={type,note:card?(mixed?'إجمالي كروت':'كارت '+price):$('note').value,qty,price,date:$('date').value,round:S.round,imgs};
     const id='i'+Date.now();
     if(col)await col.doc(id).set(x);
     items=items.filter(y=>y.id!==id);items.push({...x,id});view=S.round;
-    $('note').value=$('price').value=$('photo').value='';$('qty').value=1;press('#chips',()=>false);say('اتسجل ✔');render();
+    $('note').value=$('price').value=$('photo').value='';$('qty').value=1;$('tot').value='';press('#chips',()=>false);say('اتسجل ✔');render();
   }catch(e){say('المصروف ما اتحفظش، جرب تاني أو غير الصورة')}
   $('add').disabled=false;
 };
@@ -153,11 +156,10 @@ $('pdf').onclick=async()=>{
       const p=sheet();pages.push(p);
       p.append(el('h2','تقفيل عهدة رقم '+view+' – '+S.name));
       p.append(table([head,...list.slice(i,i+18).map((x,j)=>[i+j+1,x.date,x.type,x.note.slice(0,30),x.qty,money(x.price),money(x.qty*x.price)])]));
-      if(i+18>=list.length)p.append(table([['مبلغ العهدة',money(amt)],['إجمالي المصروف',money(total(list))],['المتبقي',money(amt-total(list))]]),el('p','توقيع المستلم: ..............          توقيع المسؤول: ..............','white-space:pre-wrap;margin-top:30px'));
+      if(i+18>=list.length)p.append(table([['مبلغ العهدة',money(amt)],...[['كروت شحن','إجمالي كروت الشحن'],['شحن كهربا','إجمالي شحن الكهربا'],['إضافات للفرع','إجمالي إضافات الفرع']].map(([k,l])=>[l,money(total(list.filter(x=>x.type==k)))]),['إجمالي المصروف',money(total(list))],['المتبقي',money(amt-total(list))]]),el('p','توقيع المستلم: ..............          توقيع المسؤول: ..............','white-space:pre-wrap;margin-top:30px'));
     }
     for(const [i,x] of list.entries()){for(const src of x.imgs||(x.img?[x.img]:[])){
-      const p=sheet();pages.push(p);p.append(el('h3','فاتورة '+(i+1)+': '+x.type+' – '+money(x.qty*x.price)));
-      const im=el('img',null,'display:block;max-width:100%;max-height:940px;margin:auto');im.src=src;await im.decode();p.append(im)}}
+      const p=sheet();pages.push(p);      const im=el('img',null,'display:block;max-width:100%;max-height:1040px;margin:auto');im.src=src;await im.decode();p.append(im)}}
     await document.fonts.ready;
     const doc=new jspdf.jsPDF('p','mm','a4');
     for(const [i,p] of pages.entries()){const c=await html2canvas(p,{scale:1.5});if(i)doc.addPage();doc.addImage(c.toDataURL('image/jpeg',.85),'JPEG',0,0,210,297)}
@@ -186,6 +188,9 @@ $('res').onchange=async()=>{
   }catch(e){say('الملف ده مش نسخة احتياطية سليمة')}
   $('res').value='';
 };
+const calc=()=>{const t=$('qty').value*$('price').value;$('tot').value=t||''};
+$('price').addEventListener('input',calc);$('qty').addEventListener('input',calc);
+document.querySelectorAll('[data-v]').forEach(b=>b.addEventListener('click',calc));
 (async()=>{
   $('date').value=new Date().toLocaleDateString('en-CA');
   try{
