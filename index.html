@@ -27,6 +27,7 @@ button.alt{background:transparent;color:var(--acc)}button.del{width:auto;margin:
 <body>
 <main>
 <h1>دفتر العهدة</h1>
+<div id="msg" role="status" style="position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg)">جاري التحميل…</div>
 <div class="box" id="login" hidden>
 <label>الإيميل<input id="email" type="email" autocomplete="email"></label>
 <label>الباسورد<input id="pass" type="password" autocomplete="current-password"></label>
@@ -35,7 +36,6 @@ button.alt{background:transparent;color:var(--acc)}button.del{width:auto;margin:
 <div id="app" hidden>
 <div class="mut" id="sync"></div>
 <div class="box"><div class="mut">المتبقي معاك (جنيه)</div><div id="left">…</div><div class="mut" id="sum"></div></div>
-<div id="msg" role="status" style="position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg)">جاري التحميل…</div>
 <div class="box">
 <label>مبلغ العهدة<input id="amount" type="number" min="0" inputmode="decimal"></label>
 <label>اسم الفرع / المستلم<input id="name"></label>
@@ -48,7 +48,7 @@ button.alt{background:transparent;color:var(--acc)}button.del{width:auto;margin:
 <label id="qtyL">عدد الكروت<input id="qty" type="number" min="1" value="1"></label>
 <label><span id="priceT"></span><input id="price" type="number" min="0" inputmode="decimal"></label>
 <label>التاريخ<input id="date" type="date"></label>
-<label><span id="photoT"></span><input id="photo" type="file" accept="image/*"></label>
+<label><span id="photoT"></span><input id="photo" type="file" accept="image/*" multiple></label>
 <button id="add">سجل المصروف</button>
 </div>
 <h2>المصاريف</h2>
@@ -87,19 +87,20 @@ function render(){
   $('round').value=view;
   $('list').replaceChildren(...list.map(x=>{
     const r=el('div');r.className='row';
-    if(x.img){const im=el('img');im.src=x.img;im.alt='فاتورة';r.append(im)}
+    const pics=x.imgs||(x.img?[x.img]:[]);
+    if(pics.length){const im=el('img');im.src=pics[0];im.alt='فاتورة';r.append(im)}
     const d=el('div',x.type+(x.note?' – '+x.note:''));
-    d.append(el('br'),el('span',x.date+' | '+x.qty+' × '+money(x.price)+' = '+money(x.qty*x.price)));
+    d.append(el('br'),el('span',x.date+(pics.length>1?' | '+pics.length+' صور':'')+' | '+x.qty+' × '+money(x.price)+' = '+money(x.qty*x.price)));
     const b=el('button','امسح');b.className='del';
     b.onclick=async()=>{if(b.textContent!='متأكد؟'){b.textContent='متأكد؟';return}
       try{if(col)await col.doc(x.id).delete();items=items.filter(y=>y!==x);render()}catch(e){say('المسح فشل، جرب تاني')}};
     r.append(d,b);return r}));
   if(!list.length)$('list').textContent='لسه مفيش مصاريف. سجل أول فاتورة من فوق.';
 }
-async function shrink(file){
+async function shrink(file,max){
   const bmp=await createImageBitmap(file);let w=1000,q=.7,out;
   do{const k=Math.min(1,w/Math.max(bmp.width,bmp.height)),c=el('canvas');c.width=bmp.width*k;c.height=bmp.height*k;
-    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);w*=.8}while(out.length>180000);
+    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);w*=.8}while(out.length>max);
   return out;
 }
 let type='';
@@ -121,8 +122,9 @@ $('add').onclick=async()=>{
   if(!(qty>0&&price>0))return say('اكتب العدد والسعر');
   $('add').disabled=true;
   try{
-    const f=$('photo').files[0];
-    const x={type,note:type=='كروت شحن'?'كارت '+price:$('note').value,qty,price,date:$('date').value,round:S.round,img:f?await shrink(f):''};
+    const files=[...$('photo').files];
+    const imgs=[];for(const f of files)imgs.push(await shrink(f,180000));
+    const x={type,note:type=='كروت شحن'?'كارت '+price:$('note').value,qty,price,date:$('date').value,round:S.round,imgs};
     const id='i'+Date.now();
     if(col)await col.doc(id).set(x);
     items=items.filter(y=>y.id!==id);items.push({...x,id});view=S.round;
@@ -153,9 +155,9 @@ $('pdf').onclick=async()=>{
       p.append(table([head,...list.slice(i,i+18).map((x,j)=>[i+j+1,x.date,x.type,x.note.slice(0,30),x.qty,money(x.price),money(x.qty*x.price)])]));
       if(i+18>=list.length)p.append(table([['مبلغ العهدة',money(amt)],['إجمالي المصروف',money(total(list))],['المتبقي',money(amt-total(list))]]),el('p','توقيع المستلم: ..............          توقيع المسؤول: ..............','white-space:pre-wrap;margin-top:30px'));
     }
-    for(const [i,x] of list.entries()){if(!x.img)continue;
+    for(const [i,x] of list.entries()){for(const src of x.imgs||(x.img?[x.img]:[])){
       const p=sheet();pages.push(p);p.append(el('h3','فاتورة '+(i+1)+': '+x.type+' – '+money(x.qty*x.price)));
-      const im=el('img',null,'display:block;max-width:100%;max-height:940px;margin:auto');im.src=x.img;await im.decode();p.append(im)}
+      const im=el('img',null,'display:block;max-width:100%;max-height:940px;margin:auto');im.src=src;await im.decode();p.append(im)}}
     await document.fonts.ready;
     const doc=new jspdf.jsPDF('p','mm','a4');
     for(const [i,p] of pages.entries()){const c=await html2canvas(p,{scale:1.5});if(i)doc.addPage();doc.addImage(c.toDataURL('image/jpeg',.85),'JPEG',0,0,210,297)}
@@ -206,20 +208,31 @@ $('res').onchange=async()=>{
       say('جاري التحميل…');
       const c=db.collection('users/'+u.uid+'/data');
       const fail=()=>say('فيه مصروف ما اترفعش. راجع قواعد Firestore');
-      col={doc:id=>({set:async v=>{c.doc(id).set(JSON.parse(JSON.stringify(v))).catch(fail)},delete:async()=>{c.doc(id).delete().catch(fail)}})};
+      let docs=[];
+      col={doc:id=>({
+        set:async v=>{
+          const {imgs,...main}=JSON.parse(JSON.stringify(v));
+          (imgs||[]).forEach((img,i)=>c.doc(id+'_p'+i).set({of:id,i,img}).catch(fail));
+          c.doc(id).set(main).catch(fail);
+        },
+        delete:async()=>{docs.filter(d=>d.id==id||d.data().of==id).forEach(d=>d.ref.delete().catch(fail))}
+      })};
       c.onSnapshot({includeMetadataChanges:true},q=>{
         const set=q.docs.find(d=>d.id=='settings');
         if(!ready&&q.metadata.fromCache&&!set){say('افتح والنت شغال أول مرة عشان البيانات تتحمل');return}
         if(set)S=set.data();
-        items=q.docs.filter(d=>d.id!='settings').map(d=>({...d.data(),id:d.id}));
+        docs=q.docs;const pics={};
+        docs.map(d=>d.data()).filter(p=>p.of).sort((x,y)=>x.i-y.i).forEach(p=>(pics[p.of]=pics[p.of]||[]).push(p.img));
+        items=docs.filter(d=>d.id!='settings'&&!d.data().of).map(d=>({...d.data(),...(pics[d.id]?{imgs:pics[d.id]}:{}),id:d.id}));
         if(!ready){view=S.round;ready=true;say('')}
         $('sync').textContent=q.metadata.hasPendingWrites?'محفوظ على الموبايل، ومستني النت عشان يترفع':q.metadata.fromCache?'من غير نت':'كل حاجة متحفظة أونلاين ✔';
         render();
       },()=>say('البيانات ما اتحملتش. راجع قواعد Firestore'));
     });
     const go=async f=>{
+      say('لحظة…');
       try{await f($('email').value.trim(),$('pass').value)}
-      catch(e){say(e.code=='auth/network-request-failed'?'محتاج نت لتسجيل الدخول':e.code=='auth/email-already-in-use'?'الإيميل ده ليه حساب، دوس دخول':e.code=='auth/weak-password'?'الباسورد لازم 6 حروف على الأقل':'راجع الإيميل والباسورد')}
+      catch(e){say(e.code=='auth/network-request-failed'?'محتاج نت لتسجيل الدخول':e.code=='auth/email-already-in-use'?'الإيميل ده ليه حساب، دوس دخول':e.code=='auth/weak-password'?'الباسورد لازم 6 حروف على الأقل':'ما نفعش: '+(e.code||e.message))}
     };
     $('in').onclick=()=>go((m,p)=>auth.signInWithEmailAndPassword(m,p));
     $('up').onclick=()=>go((m,p)=>auth.createUserWithEmailAndPassword(m,p));
